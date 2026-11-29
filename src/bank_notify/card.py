@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import os
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from .parser import Txn
+
+TZ = "Asia/Shanghai"
 
 
 def _money(value: float) -> str:
@@ -13,6 +17,11 @@ def _money(value: float) -> str:
 
 def _footer() -> str:
     return os.getenv("BANK_NOTIFY_CARD_FOOTER", "账户变动通知")
+
+
+def _sent_at() -> str:
+    """推送时间：年月日 时分秒（东八区）。"""
+    return datetime.now(ZoneInfo(TZ)).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def _line(label: str, value: str) -> dict:
@@ -47,7 +56,8 @@ def build_card(txn: Txn) -> dict:
             _line("类型", txn.kind),
             _line("时间", txn.when),
             _line("卡号", f"•••• {txn.card_tail}"),
-            {"tag": "note", "elements": [{"tag": "plain_text", "content": _footer()}]},
+            {"tag": "hr"},
+            {"tag": "note", "elements": [{"tag": "plain_text", "content": f"推送时间 {_sent_at()}　·　{_footer()}"}]},
         ],
     }
 
@@ -60,6 +70,7 @@ def build_raw_card(subject: str, body: str) -> dict:
         "elements": [
             {"tag": "div", "text": {"tag": "lark_md", "content": f"**{subject}**"}},
             {"tag": "div", "text": {"tag": "plain_text", "content": body[:1500]}},
-            {"tag": "note", "elements": [{"tag": "plain_text", "content": "解析失败，已原样转发；需要的话告诉我加规则。"}]},
+            {"tag": "hr"},
+            {"tag": "note", "elements": [{"tag": "plain_text", "content": f"推送时间 {_sent_at()}　·　解析失败，已原样转发；需要的话告诉我加规则"}]},
         ],
     }
