@@ -9,7 +9,7 @@ import sys
 import time
 from datetime import datetime
 
-from . import card, feishu, parser, store
+from . import card, feishu, parser, pushlog, store
 from .source import DEFAULT_HOST, DEFAULT_SENDER, ImapSource
 
 DEFAULT_USER = ""  # 必填：BANK_NOTIFY_IMAP_USER（存在 Infisical）
@@ -59,9 +59,30 @@ def deliver(mail, state: dict, *, dry_run: bool = False) -> str:
     if dry_run:
         print(json.dumps(blob, ensure_ascii=False, indent=1))
         return "dry"
-    feishu.send_card(blob)
+    res = feishu.send_card(blob)
+    message_id = ((res or {}).get("data") or {}).get("message_id", "")
     store.mark_sent(state, uid, summary)
+    pushlog.append(
+        {
+            "uid": uid,
+            "mail_at": mail.received_at,
+            "latency_s": pushlog.latency_seconds(mail.received_at),
+            "summary": summary,
+            "direction": txn.direction if txn else "",
+            "amount": txn.amount if txn else None,
+            "balance": txn.balance if txn else None,
+            "message_id": message_id,
+        }
+    )
     return summary
+
+
+def _drain(src, state: dict) -> int:
+    """把水位线之后的新邮件全部处理掉，返回处理条数。"""
+    mails = src.new_mails(int(state.get("last_uid") or 0))
+    for mail in mails:
+        log(f"UID {mail.uid}: {deliver(mail, state)}")
+    return len(mails)
 
 
 def cmd_poll(args) -> int:
@@ -83,19 +104,26 @@ def cmd_poll(args) -> int:
 def cmd_listen(args) -> int:
     state = store.load()
     src = _source()
-    log(f"开始监听 {src.user} 的 {src.sender}（IDLE）")
+    removed = pushlog.prune()
+    if removed:
+        log(f"清理旧推送日志 {len(removed)} 个：{', '.join(removed)}")
+    log(f"开始监听 {src.user} 的 {src.sender}（IDLE + {args.idle_timeout}s 兜底扫描）")
     backoff = 5
     while True:
         try:
             src.connect()
             backoff = 5
             # 先补发断线期间漏掉的
-            for mail in src.new_mails(int(state.get("last_uid") or 0)):
-                log(f"UID {mail.uid}: {deliver(mail, state)}")
+            _drain(src, state)
             while True:
-                if src.idle_wait(timeout=args.idle_timeout):
-                    for mail in src.new_mails(int(state.get("last_uid") or 0)):
-                        log(f"UID {mail.uid}: {deliver(mail, state)}")
+                # IDLE 有动静会立刻返回；超时也照样扫一遍，保证最坏延迟 = idle_timeout
+                woke = src.idle_wait(timeout=args.idle_timeout)
+                if woke:
+                    _drain(src, state)
+                else:
+                    n = _drain(src, state)
+                    if n == 0:
+                        log(f"IDLE {args.idle_timeout}s 无事件，兜底扫描无新邮件")
         except KeyboardInterrupt:
             log("收到中断，退出")
             src.close()
@@ -131,6 +159,23 @@ def cmd_replay(args) -> int:
     return 0
 
 
+def cmd_logs(args) -> int:
+    """打印最近几天的推送记录（排查延迟用）。"""
+    files = sorted(pushlog.log_dir().glob("pushes-*.jsonl"))[-args.days:]
+    if not files:
+        print("还没有推送记录")
+        return 0
+    for f in files:
+        for line in f.read_text(encoding="utf-8").splitlines():
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            print(f"{r.get('pushed_at')}  uid={r.get('uid')}  "
+                  f"延迟={r.get('latency_s')}s  {r.get('summary')}  msg={r.get('message_id','')[:18]}")
+    return 0
+
+
 def cmd_test_card(args) -> int:
     from .parser import Txn
 
@@ -153,18 +198,21 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("poll", help="检查一次新邮件并推送").add_argument("--dry-run", action="store_true")
 
     listen = sub.add_parser("listen", help="IDLE 长连接常驻")
-    listen.add_argument("--idle-timeout", type=int, default=600)
+    listen.add_argument("--idle-timeout", type=int, default=90)
 
     replay = sub.add_parser("replay", help="按 UID 回放已有邮件（测试用）")
     replay.add_argument("uid", nargs="+")
     replay.add_argument("--dry-run", action="store_true")
+
+    logs = sub.add_parser("logs", help="看最近的推送记录")
+    logs.add_argument("--days", type=int, default=3)
 
     test = sub.add_parser("test-card", help="发一张假数据卡片")
     test.add_argument("--dry-run", action="store_true")
 
     args = p.parse_args(argv)
     return {"poll": cmd_poll, "listen": cmd_listen, "replay": cmd_replay,
-            "test-card": cmd_test_card}[args.cmd](args)
+            "logs": cmd_logs, "test-card": cmd_test_card}[args.cmd](args)
 
 
 if __name__ == "__main__":

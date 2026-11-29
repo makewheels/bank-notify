@@ -30,6 +30,7 @@ bin/run test-card          # 发一张假数据卡片，检查群和样式
 bin/run poll               # 立刻检查一次新邮件（幂等，发过的不会重发）
 bin/run replay 12345       # 按 UID 回放某封历史邮件（排查解析问题用）
 bin/run listen             # IDLE 长连接常驻（launchd 已在跑这个）
+bin/run logs --days 3      # 看最近几天每条推送的延迟与 message_id
 ```
 
 从零部署（拿授权码、建飞书应用和群、macOS / Ubuntu 两种装法、逐参数说明、排障表）
