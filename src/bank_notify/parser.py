@@ -1,0 +1,95 @@
+"""解析银行「账户变动通知」类邮件正文。
+
+正文通常是一条纯文本，形如：
+    您账户8888于1月2日17:27在支付宝-某某科技有限公司快捷支付12.34元，余额5000.10
+    您账户8888于1月2日09:12在某某有限公司工资收入5000.00元，余额10012.44
+    您账户8888于1月2日10:00向李四转账100.00元，余额9912.44
+
+这里只做纯函数解析，不碰网络，方便单测。
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from datetime import datetime
+
+# 账户 8888 于 1月2日17:27 在 支付宝-某某科技有限公司 快捷支付 12.34 元，余额 5000.10
+PATTERN = re.compile(
+    r"您账户(?P<card>\d{4}).*?"
+    r"(?P<month>\d{1,2})月(?P<day>\d{1,2})日(?P<hour>\d{1,2}):(?P<minute>\d{2})"
+    r"(?P<middle>.*?)"
+    r"(?P<amount>\d+(?:,\d{3})*(?:\.\d{1,2})?)元"
+    r"[，,]\s*余额(?P<balance>\d+(?:,\d{3})*(?:\.\d{1,2})?)",
+    re.S,
+)
+
+INCOME_HINTS = ("收入", "转入", "退款", "利息", "工资", "入账")
+EXPENSE_HINTS = ("支付", "消费", "转账", "扣款", "取款", "转出", "支出", "缴费", "还款")
+
+
+@dataclass
+class Txn:
+    card_tail: str
+    when: str            # 2026-11-29 17:27
+    amount: float
+    balance: float
+    direction: str       # 支出 / 收入
+    kind: str            # 快捷支付 / 转账 / 收入 …
+    counterparty: str    # 支付宝-北京三快在线科技有限公司 / 张三
+    raw_middle: str
+
+    @property
+    def signed_amount(self) -> float:
+        return -self.amount if self.direction == "支出" else self.amount
+
+
+def _clean_number(text: str) -> float:
+    return float(text.replace(",", ""))
+
+
+def parse(body: str, *, year: int | None = None) -> Txn | None:
+    """解析一封变动通知；格式不认识时返回 None（调用方决定是否转发原文）。"""
+    text = re.sub(r"\s+", " ", body or "").strip()
+    m = PATTERN.search(text)
+    if not m:
+        return None
+
+    year = year or datetime.now().year
+    month, day = int(m.group("month")), int(m.group("day"))
+    # 跨年：12 月的通知在 1 月收到
+    if month > datetime.now().month + 1:
+        year -= 1
+    when = f"{year}-{month:02d}-{day:02d} {int(m.group('hour')):02d}:{m.group('minute')}"
+
+    middle = m.group("middle").strip()
+    amount = _clean_number(m.group("amount"))
+    balance = _clean_number(m.group("balance"))
+
+    direction = "支出"
+    if any(h in middle for h in INCOME_HINTS) and not any(h in middle for h in ("支付", "消费", "扣款")):
+        direction = "收入"
+    elif any(h in middle for h in EXPENSE_HINTS):
+        direction = "支出"
+
+    kind = "交易"
+    for hint in ("快捷支付", "转账", "取款", "消费", "缴费", "还款", "工资", "退款", "收入"):
+        if hint in middle:
+            kind = hint
+            break
+
+    counterparty = middle
+    for noise in ("快捷支付", "转账", "收入", "工资", "退款", "消费", "扣款", "取款", "缴费", "还款", "支出"):
+        counterparty = counterparty.replace(noise, "")
+    counterparty = counterparty.strip("在向于 ，,.-")
+
+    return Txn(
+        card_tail=m.group("card"),
+        when=when,
+        amount=amount,
+        balance=balance,
+        direction=direction,
+        kind=kind,
+        counterparty=counterparty or middle[:40],
+        raw_middle=middle,
+    )

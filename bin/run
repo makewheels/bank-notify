@@ -1,0 +1,24 @@
+#!/bin/sh
+# 注入环境变量后启动 CLI。
+# 密钥来源由你自己定：默认读本机 ~/.config/bank-notify/env（不进仓库），
+# 该文件里放 INFISICAL_PROJECT_ID / INFISICAL_PATH 等，或者直接 export 所有 BANK_NOTIFY_*。
+set -eu
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+ENV_FILE=${BANK_NOTIFY_RUN_ENV:-$HOME/.config/bank-notify/env}
+if [ -f "$ENV_FILE" ]; then
+  set -a
+  . "$ENV_FILE"
+  set +a
+fi
+
+if [ -n "${INFISICAL_PROJECT_ID:-}" ]; then
+  exec infisical run \
+    --projectId="$INFISICAL_PROJECT_ID" \
+    --env="${INFISICAL_ENV:-dev}" \
+    --path="${INFISICAL_PATH:-/bank-notify}" \
+    -- env PYTHONPATH="$ROOT/src" python3 -m bank_notify.cli "$@"
+fi
+
+# 没有 Infisical 也行：环境变量已经在 shell 里就直接跑
+exec env PYTHONPATH="$ROOT/src" python3 -m bank_notify.cli "$@"

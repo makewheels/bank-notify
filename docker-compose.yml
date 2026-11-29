@@ -1,0 +1,17 @@
+services:
+  bank-notify:
+    image: ${ACR_REGISTRY:-registry.example.com}/${ACR_NAMESPACE:-your-namespace}/bank-notify:latest
+    container_name: bank-notify
+    restart: unless-stopped
+    env_file:
+      - ./bank-notify.env      # 里面放 BANK_NOTIFY_* 和 FEISHU_*，权限 600
+    volumes:
+      - bank-notify-state:/data # 状态文件（last_uid）持久化，避免重启重发
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  bank-notify-state:

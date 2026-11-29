@@ -1,0 +1,20 @@
+[Unit]
+Description=Bank notify - account change email to Feishu card
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# 建议把代码放在 /opt/bank-notify，环境变量放 /etc/bank-notify.env（chmod 600）
+WorkingDirectory=/opt/bank-notify
+EnvironmentFile=/etc/bank-notify.env
+Environment=PYTHONPATH=/opt/bank-notify/src
+ExecStart=/usr/bin/python3 -m bank_notify.cli listen
+Restart=always
+RestartSec=10
+# 日志进 journald：journalctl -u bank-notify -f
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
