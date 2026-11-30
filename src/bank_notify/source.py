@@ -9,6 +9,7 @@ from __future__ import annotations
 import email
 import imaplib
 import os
+import select
 import quopri
 import re
 import socket
@@ -153,34 +154,38 @@ class ImapSource:
         return mails
 
     def idle_wait(self, timeout: int = 600) -> bool:
-        """挂 IDLE 等新邮件；返回 True 表示有新邮件（或需要重新扫描）。"""
+        """挂 IDLE 等新邮件；返回 True 表示有新邮件（或需要重新扫描）。
+
+        用 select 等可读，而不是给 socket 设超时再 readline——后者超时后 socket 处于
+        「cannot read from timed out object」状态，后续 send/read 全部报错，实测会卡住整轮循环。
+        """
         conn = self.conn or self.connect()
         conn.select("INBOX", readonly=True)
         tag = conn._new_tag().decode()  # noqa: SLF001
         conn.send(tag.encode() + b" IDLE\r\n")
         try:
             while True:
-                conn.sock.settimeout(timeout)
+                sock = getattr(conn, "sock", None)
+                if sock is None:
+                    return True
+                ready, _, _ = select.select([sock], [], [], timeout)
+                if not ready:
+                    return False          # 超时：由外层兜底扫描一遍
                 line = conn.readline()
                 if not line:
                     return True
                 text = line.decode("utf-8", "ignore")
                 if "EXISTS" in text or "RECENT" in text:
-                    conn.send(b"DONE\r\n")
-                    conn.readline()
                     return True
-        except socket.timeout:
-            conn.send(b"DONE\r\n")
-            try:
-                conn.readline()
-            except Exception:  # noqa: BLE001
-                pass
-            return False
-        except (imaplib.IMAP4.abort, OSError):
+        except (imaplib.IMAP4.abort, OSError, ValueError):
             self.close()
             return True
         finally:
+            # 退出 IDLE 必须发 DONE；socket 已经坏了就断开，让外层重连
             try:
-                conn.sock.settimeout(60)
+                conn.send(b"DONE\r\n")
+                conn.readline()
             except Exception:  # noqa: BLE001
+                self.close()
+            if woke:
                 pass
