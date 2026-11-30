@@ -31,16 +31,15 @@ def _line(label: str, value: str) -> dict:
 
 def build_card(txn: Txn) -> dict:
     spend = txn.direction == "支出"
-    sign = "-" if spend else "+"
     color = "red" if spend else "green"
     emoji = "💸" if spend else "💰"
-    title = f"{emoji} {txn.direction} {sign}{_money(txn.amount)}"
+    title = f"{emoji} {txn.direction} {_money(txn.amount)}"
 
     return {
         "config": {"wide_screen_mode": True, "enable_forward": True},
         "header": {"template": color, "title": {"tag": "plain_text", "content": title}},
         "elements": [
-            _line("金额", f"<font color='{'red' if spend else 'green'}'>{sign}{_money(txn.amount)}</font>"),
+            _line("金额", f"<font color='{'red' if spend else 'green'}'>{_money(txn.amount)}</font>"),
             _line("余额", _money(txn.balance)),
             {"tag": "hr"},
             _line("交易方", txn.counterparty),
