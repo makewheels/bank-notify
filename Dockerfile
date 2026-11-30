@@ -1,4 +1,4 @@
-# 运行镜像：只用标准库，所以不需要装任何依赖
+# 运行镜像：核心功能只用标准库；Tablestore 镜像（给 lifeboard 读历史）需要额外依赖
 FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
@@ -7,6 +7,10 @@ ENV PYTHONUNBUFFERED=1 \
     BANK_NOTIFY_STATE=/data/state.json
 
 WORKDIR /app
+
+# tablestore：把每笔变动抄一份到 Tablestore 的 bank_tx 表，供 lifeboard 查历史
+RUN pip install --no-cache-dir "tablestore>=6.4" \
+ && rm -rf /root/.cache/pip
 
 # 只拷代码，不拷 .git / 文档 / 测试
 COPY src/ ./src/
