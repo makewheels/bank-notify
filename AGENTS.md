@@ -63,7 +63,11 @@ deploy/                      launchd plist、systemd unit
 生产跑在腾讯云 Lighthouse `lhins-5aaxanbe`（101.42.94.17）的 `/opt/bank-notify`，docker compose，容器名 `bank-notify`。
 
 - 镜像：`registry.cn-beijing.aliyuncs.com/b4/bank-notify:latest`（GitHub Actions `docker.yml` 构建推送）
-- 状态卷：`bank-notify_bank-notify-state` → `/data/state.json`（水位 + 已发 UID）。**重建容器必须保留该卷**，否则会把历史邮件全部重推一遍。
+- 状态真源：Tablestore 表 `bank_state`（实例 parcel-tracker，主键列 `key`，TTL 90 天）
+  - `key=cursor` → 水位 `last_uid`
+  - `key=sent#<uid>` → 该封邮件的处理结论（TTL 到期自动清理，无需裁剪）
+  - 本地 `/data/state.json` 只是**离线缓存**：远端读不到时顶上，不会反向覆盖远端
+  - 冷启动（远端空表且本地无水位）会自动把水位对齐到当前最大 UID，绝不补发历史
 - env：`/opt/bank-notify/bank-notify.env`（权限 600）。Linux 无 keychain，IMAP 密码走 `BANK_NOTIFY_IMAP_PASSWORD`；另需 `ALIYUN_AK_ID/SECRET`、`TABLESTORE_ENDPOINT/INSTANCE` 才能镜像到 `bank_tx`。
 - 日志：`/data/logs/pushes-YYYY-MM-DD.jsonl`，每日检查、保留 7 天；容器 stdout 走 docker json-file 10MB×3。
 - 镜像内置 `tablestore`，每笔变动抄送到 Tablestore `bank_tx` 表，供 lifeboard 查历史。**缺该依赖时 mirror 会静默跳过**，卡片照发但历史不增长。
