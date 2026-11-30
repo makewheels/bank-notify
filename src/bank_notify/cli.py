@@ -37,6 +37,31 @@ def _source() -> ImapSource:
     )
 
 
+WATCH_DIR = os.path.expanduser("~/Library/Logs/bank-notify")
+
+
+def watch(mail, txn, warnings) -> None:
+    """把解析存疑/失败的样本记下来，攒够再迭代规则。"""
+    try:
+        os.makedirs(WATCH_DIR, exist_ok=True)
+        path = os.path.join(WATCH_DIR, f"parse-watch-{time.strftime('%Y-%m')}.jsonl")
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps({
+                "at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "uid": str(mail.uid),
+                "subject": mail.subject,
+                "body": (mail.body or "")[:400],
+                "warnings": warnings,
+                "parsed": None if txn is None else {
+                    "direction": txn.direction, "kind": txn.kind,
+                    "amount": txn.amount, "balance": txn.balance,
+                    "counterparty": txn.counterparty,
+                },
+            }, ensure_ascii=False) + "\n")
+    except Exception as exc:  # 记录失败不能影响推送
+        log(f"写 parse-watch 失败: {exc}")
+
+
 def render(mail, prev_balance: float | None = None) -> dict:
     txn = parser.parse(mail.body, prev_balance=prev_balance)
     if txn is None:
@@ -57,6 +82,8 @@ def deliver(mail, state: dict, *, dry_run: bool = False) -> str:
     blob = render(mail, prev_balance=prev_balance)
     txn = parser.parse(mail.body, prev_balance=prev_balance)
     summary = (f"{txn.direction} {txn.amount:.2f} → 余额 {txn.balance:.2f}" if txn else "未识别格式")
+    if txn is None or txn.warnings:
+        watch(mail, txn, [] if txn is None else txn.warnings)
     if dry_run:
         print(json.dumps(blob, ensure_ascii=False, indent=1))
         return "dry"

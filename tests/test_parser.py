@@ -47,5 +47,25 @@ class ParseTest(unittest.TestCase):
         self.assertIsNone(parser.parse("尊敬的客户：您好！附件是您申请的电子版交易流水"))
 
 
+class TestFixtureCorpus(unittest.TestCase):
+    """真实邮件样本回归：新样本追加到 tests/fixtures/samples.jsonl 即可。"""
+
+    def test_all_samples(self):
+        import json
+        from pathlib import Path
+
+        path = Path(__file__).parent / "fixtures" / "samples.jsonl"
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            case = json.loads(line)
+            with self.subTest(case=case["name"]):
+                t = parser.parse(case["body"], prev_balance=case.get("prev"))
+                self.assertIsNotNone(t, f"解析失败: {case['name']}")
+                self.assertEqual([], t.warnings, f"存疑: {t.warnings}")
+                for k, v in case["expect"].items():
+                    self.assertAlmostEqual(getattr(t, k), v) if isinstance(v, float) else self.assertEqual(getattr(t, k), v)
+
+
 if __name__ == "__main__":
     unittest.main()

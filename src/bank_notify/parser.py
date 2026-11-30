@@ -41,6 +41,11 @@ class Txn:
     kind: str            # 快捷支付 / 转账 / 收入 …
     counterparty: str    # 支付宝-北京三快在线科技有限公司 / 张三
     raw_middle: str
+    warnings: list[str] = None  # 解析存疑点（余额与金额对不上等），空表示没问题
+
+    def __post_init__(self):
+        if self.warnings is None:
+            self.warnings = []
 
     @property
     def signed_amount(self) -> float:
@@ -70,15 +75,28 @@ def parse(body: str, *, year: int | None = None, prev_balance: float | None = No
     amount = _clean_number(m.group("amount"))
     balance = _clean_number(m.group("balance"))
 
-    if any(h in middle for h in INCOME_HINTS):
-        direction = "收入"
+    warnings: list[str] = []
+
+    keyword_dir = ""
+    if any(h in middle for h in INCOME_HINTS) or (memo and any(h in memo for h in INCOME_HINTS)):
+        keyword_dir = "收入"
     elif any(h in middle for h in EXPENSE_HINTS):
-        direction = "支出"
-    elif prev_balance is not None:
-        # 文案里没有明确动词时，用余额变化反推：涨了就是收入
-        direction = "收入" if abs((balance - prev_balance) - amount) < 0.01 else "支出"
+        keyword_dir = "支出"
+
+    if prev_balance is not None:
+        delta = round(balance - prev_balance, 2)
+        # 余额变化是硬证据：涨了就是收入，跌了就是支出
+        if abs(delta - amount) < 0.01:
+            direction = "收入"
+        elif abs(delta + amount) < 0.01:
+            direction = "支出"
+        else:
+            direction = keyword_dir or "支出"
+            warnings.append(f"余额变化 {delta:+.2f} 与金额 {amount:.2f} 对不上")
+        if keyword_dir and direction != keyword_dir:
+            warnings.append(f"文案像是{keyword_dir}，余额变化显示{direction}")
     else:
-        direction = "支出"
+        direction = keyword_dir or "支出"
 
     kind = "交易"
     for hint in ("快捷支付", "退款", "收款", "转账", "取款", "消费", "缴费", "还款", "工资", "收入"):
@@ -104,4 +122,5 @@ def parse(body: str, *, year: int | None = None, prev_balance: float | None = No
         kind=kind,
         counterparty=counterparty or middle[:40],
         raw_middle=middle,
+        warnings=warnings,
     )

@@ -61,6 +61,17 @@ def build_card(txn: Txn) -> dict:
                     ),
                 },
             },
+            *(
+                [{
+                    "tag": "div",
+                    "text": {
+                        "tag": "lark_md",
+                        "content": "⚠️ " + "；".join(txn.warnings) + "\n以余额为准，已按余额变化判断收支",
+                    },
+                }]
+                if txn.warnings
+                else []
+            ),
             {"tag": "hr"},
             {"tag": "note", "elements": [{"tag": "plain_text", "content": f"推送时间 {_sent_at()}"}]},
         ],
