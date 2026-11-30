@@ -39,13 +39,20 @@ def build_card(txn: Txn) -> dict:
         "config": {"wide_screen_mode": True, "enable_forward": True},
         "header": {"template": color, "title": {"tag": "plain_text", "content": title}},
         "elements": [
-            _line("金额", f"<font color='{'red' if spend else 'green'}'>{_money(txn.amount)}</font>"),
-            _line("余额", _money(txn.balance)),
-            {"tag": "hr"},
+            # 金额和余额并排一行，不插分割线
+            {
+                "tag": "div",
+                "text": {
+                    "tag": "lark_md",
+                    "content": (
+                        f"**金额**　<font color='{'red' if spend else 'green'}'>{_money(txn.amount)}</font>"
+                        f"　　**余额**　{_money(txn.balance)}"
+                    ),
+                },
+            },
             _line("交易方", txn.counterparty),
             _line("类型", txn.kind),
             _line("时间", txn.when),
-            {"tag": "hr"},
             {"tag": "note", "elements": [{"tag": "plain_text", "content": f"推送时间 {_sent_at()}　·　{_footer()}"}]},
         ],
     }
