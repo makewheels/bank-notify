@@ -20,8 +20,8 @@ def _footer() -> str:
 
 
 def _sent_at() -> str:
-    """推送时间：年月日 时分秒（东八区）。"""
-    return datetime.now(ZoneInfo(TZ)).strftime("%Y-%m-%d %H:%M:%S")
+    """推送时间：只写时分秒（东八区）。"""
+    return datetime.now(ZoneInfo(TZ)).strftime("%H:%M:%S")
 
 
 def _line(label: str, value: str) -> dict:
@@ -34,28 +34,18 @@ def build_card(txn: Txn) -> dict:
     sign = "-" if spend else "+"
     color = "red" if spend else "green"
     emoji = "💸" if spend else "💰"
-    title = f"{emoji} {txn.direction} {sign}{_money(txn.amount)[1:]}"
+    title = f"{emoji} {txn.direction} {sign}{_money(txn.amount)}"
 
     return {
         "config": {"wide_screen_mode": True, "enable_forward": True},
         "header": {"template": color, "title": {"tag": "plain_text", "content": title}},
         "elements": [
-            {
-                "tag": "div",
-                "text": {
-                    "tag": "lark_md",
-                    "content": (
-                        f"**变动金额**\n"
-                        f"<font size='30' color='{'red' if spend else 'green'}'>{sign}{_money(txn.amount)}</font>"
-                    ),
-                },
-            },
-            _line("剩余余额", f"**{_money(txn.balance)}**"),
+            _line("金额", f"<font color='{'red' if spend else 'green'}'>{sign}{_money(txn.amount)}</font>"),
+            _line("余额", _money(txn.balance)),
             {"tag": "hr"},
             _line("交易方", txn.counterparty),
             _line("类型", txn.kind),
             _line("时间", txn.when),
-            _line("卡号", f"•••• {txn.card_tail}"),
             {"tag": "hr"},
             {"tag": "note", "elements": [{"tag": "plain_text", "content": f"推送时间 {_sent_at()}　·　{_footer()}"}]},
         ],

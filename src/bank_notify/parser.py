@@ -24,8 +24,10 @@ PATTERN = re.compile(
     re.S,
 )
 
-INCOME_HINTS = ("收入", "转入", "退款", "利息", "工资", "入账")
-EXPENSE_HINTS = ("支付", "消费", "转账", "扣款", "取款", "转出", "支出", "缴费", "还款")
+# 先判收入，再判支出。注意「支付宝 / 微信支付 / 云闪付」是渠道名，不能当成支出动词，
+# 否则「支付宝-某某店退款」会被误判成支出（真实踩过）。
+INCOME_HINTS = ("退款", "收入", "转入", "入账", "工资", "利息", "收益", "返现", "红包")
+EXPENSE_HINTS = ("快捷支付", "消费", "扣款", "取款", "缴费", "还款", "转出", "转账", "支出")
 
 
 @dataclass
@@ -48,7 +50,7 @@ def _clean_number(text: str) -> float:
     return float(text.replace(",", ""))
 
 
-def parse(body: str, *, year: int | None = None) -> Txn | None:
+def parse(body: str, *, year: int | None = None, prev_balance: float | None = None) -> Txn | None:
     """解析一封变动通知；格式不认识时返回 None（调用方决定是否转发原文）。"""
     text = re.sub(r"\s+", " ", body or "").strip()
     m = PATTERN.search(text)
@@ -66,14 +68,18 @@ def parse(body: str, *, year: int | None = None) -> Txn | None:
     amount = _clean_number(m.group("amount"))
     balance = _clean_number(m.group("balance"))
 
-    direction = "支出"
-    if any(h in middle for h in INCOME_HINTS) and not any(h in middle for h in ("支付", "消费", "扣款")):
+    if any(h in middle for h in INCOME_HINTS):
         direction = "收入"
     elif any(h in middle for h in EXPENSE_HINTS):
         direction = "支出"
+    elif prev_balance is not None:
+        # 文案里没有明确动词时，用余额变化反推：涨了就是收入
+        direction = "收入" if abs((balance - prev_balance) - amount) < 0.01 else "支出"
+    else:
+        direction = "支出"
 
     kind = "交易"
-    for hint in ("快捷支付", "转账", "取款", "消费", "缴费", "还款", "工资", "退款", "收入"):
+    for hint in ("快捷支付", "退款", "转账", "取款", "消费", "缴费", "还款", "工资", "收入"):
         if hint in middle:
             kind = hint
             break

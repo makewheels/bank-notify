@@ -37,8 +37,8 @@ def _source() -> ImapSource:
     )
 
 
-def render(mail) -> dict:
-    txn = parser.parse(mail.body)
+def render(mail, prev_balance: float | None = None) -> dict:
+    txn = parser.parse(mail.body, prev_balance=prev_balance)
     if txn is None:
         return card.build_raw_card(mail.subject, mail.body)
     return card.build_card(txn)
@@ -53,14 +53,17 @@ def deliver(mail, state: dict, *, dry_run: bool = False) -> str:
     if keyword not in (mail.subject or ""):
         store.mark_sent(state, uid, "非变动通知")
         return "skip-non-change"
-    blob = render(mail)
-    txn = parser.parse(mail.body)
+    prev_balance = state.get("last_balance")
+    blob = render(mail, prev_balance=prev_balance)
+    txn = parser.parse(mail.body, prev_balance=prev_balance)
     summary = (f"{txn.direction} {txn.amount:.2f} → 余额 {txn.balance:.2f}" if txn else "未识别格式")
     if dry_run:
         print(json.dumps(blob, ensure_ascii=False, indent=1))
         return "dry"
     res = feishu.send_card(blob)
     message_id = ((res or {}).get("data") or {}).get("message_id", "")
+    if txn is not None:
+        state["last_balance"] = txn.balance
     store.mark_sent(state, uid, summary)
     pushlog.append(
         {

@@ -27,6 +27,13 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(t.direction, "支出")
         self.assertEqual(t.counterparty, "李四")
 
+    def test_refund_from_third_party_channel_is_income(self):
+        # 「支付宝」是渠道名，不能被当成支出动词（真实踩过的坑）
+        t = parser.parse("您账户8888于1月2日10:19在支付宝-某某商贸有限公司退款211.00元，余额14002.93")
+        self.assertEqual(t.direction, "收入")
+        self.assertEqual(t.kind, "退款")
+        self.assertEqual(t.counterparty, "支付宝-某某商贸有限公司")
+
     def test_unrecognized(self):
         self.assertIsNone(parser.parse("尊敬的客户：您好！附件是您申请的电子版交易流水"))
 
