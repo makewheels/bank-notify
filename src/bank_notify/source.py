@@ -125,6 +125,16 @@ class ImapSource:
         self.conn = conn
         return conn
 
+    def max_uid(self) -> int:
+        """当前邮箱里最大的 UID；冷启动时用它把水位一次性对齐，避免重推历史。"""
+        conn = self.conn or self.connect()
+        conn.select("INBOX", readonly=True)
+        typ, data = conn.uid("SEARCH", None, "ALL")  # type: ignore[arg-type]
+        if typ != "OK" or not data or not data[0]:
+            return 0
+        uids = [int(u) for u in data[0].split() if u.isdigit()]
+        return max(uids) if uids else 0
+
     def close(self) -> None:
         if self.conn:
             try:

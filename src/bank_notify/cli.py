@@ -73,6 +73,9 @@ def deliver(mail, state: dict, *, dry_run: bool = False) -> str:
     uid = str(mail.uid)
     if uid in (state.get("sent") or {}):
         return "skip"
+    # 进程内没记过，问一下 Tablestore：断线重连时服务器可能重发同一封
+    if store.seen_before(uid):
+        return "skip-remote"
     # 只要主题里带关键词的通知；流水、营销邮件一律不转
     keyword = os.getenv("BANK_NOTIFY_SUBJECT_KEYWORD", "账户变动")
     if keyword not in (mail.subject or ""):
@@ -151,16 +154,33 @@ def _prune_daily() -> None:
     _pruned_day = today
 
 
+def _ensure_cursor(src, state: dict) -> None:
+    """冷启动（Tablestore 和本地都没有水位）时把水位对准最新一封，绝不补发历史。"""
+    if int(state.get("last_uid") or 0) > 0:
+        return
+    if state.get("_source") not in ("cold",):
+        return
+    top = src.max_uid()
+    if top <= 0:
+        log("冷启动：邮箱为空或取不到 UID，水位保持 0")
+        return
+    state["last_uid"] = top
+    store.save(state)
+    log(f"冷启动：水位初始化到 UID {top}（不补发历史邮件）")
+
+
 def cmd_listen(args) -> int:
     state = store.load()
     src = _source()
     _prune_daily()
-    log(f"开始监听 {src.user} 的 {src.sender}（IDLE + {args.idle_timeout}s 兜底扫描）")
+    log(f"开始监听 {src.user} 的 {src.sender}（IDLE + {args.idle_timeout}s 兜底扫描）"
+        f"｜状态源 {state.get('_source')}｜水位 {state.get('last_uid')}")
     backoff = 5
     while True:
         try:
             src.connect()
             backoff = 5
+            _ensure_cursor(src, state)
             # 先补发断线期间漏掉的
             _drain(src, state)
             while True:
