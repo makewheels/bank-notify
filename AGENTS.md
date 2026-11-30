@@ -30,10 +30,17 @@ src/bank_notify/cli.py       poll / listen / replay / test-card
 deploy/                      launchd plist、systemd unit
 ```
 
-## 改解析规则时
+## 解析规则怎么持续迭代
 
-先 `bin/run replay <uid> --dry-run` 看卡片 JSON，确认字段对了再真发。
-不同发件人/模板另起一套配置，不要在同一正则里堆 if。
+银行会改邮件文案（2026-11 就从「在X快捷支付」改成了「收款X元，备注：Y」）。规则不是一次写完的，按这个闭环走：
+
+1. **样例先入库**：拿到没见过的文案，脱敏后追加到 `tests/fixtures/samples.jsonl`（`body` + `prev` + `expect`）。
+2. **再改规则**：`src/bank_notify/parser.py` 里改正则/词表，跑到这条例子里 `warnings == []`。
+3. **全量回归**：`PYTHONPATH=src python3 -m unittest discover -s tests -q`，老样本不许退化。
+4. **看存疑清单**：`~/Library/Logs/bank-notify/parse-watch-YYYY-MM.jsonl` 攒着所有「解析失败」和「余额与金额对不上」的邮件原文。每周扫一眼，有新格式就回到第 1 步。
+5. **余额是硬证据**：有上笔余额时，收支方向按 `余额差` 判定，文案只作参考；两者矛盾会在卡片上标 ⚠️ 并记进 parse-watch。
+6. 调试时 `bin/run replay <uid> --dry-run` 看卡片 JSON，确认字段对了再真发。
+7. 不同发件人/模板另起一套配置，不要在同一正则里堆 if。
 
 ## 排障
 
