@@ -182,9 +182,17 @@ def cmd_logs(args) -> int:
 def cmd_test_card(args) -> int:
     from .parser import Txn
 
-    txn = Txn(card_tail="8888", when=datetime.now().strftime("%Y-%m-%d %H:%M"), amount=12.34,
-              balance=5000.10, direction="支出", kind="快捷支付",
-              counterparty="支付宝-某某科技有限公司", raw_middle="测试")
+    income = getattr(args, "income", False)
+    txn = Txn(
+        card_tail="8888",
+        when=datetime.now().strftime("%Y-%m-%d %H:%M"),
+        amount=12.34,
+        balance=5000.10,
+        direction="收入" if income else "支出",
+        kind="退款" if income else "快捷支付",
+        counterparty="某某商贸有限公司",
+        raw_middle="测试",
+    )
     blob = card.build_card(txn)
     if args.dry_run:
         print(json.dumps(blob, ensure_ascii=False, indent=1))
@@ -212,6 +220,7 @@ def main(argv: list[str] | None = None) -> int:
 
     test = sub.add_parser("test-card", help="发一张假数据卡片")
     test.add_argument("--dry-run", action="store_true")
+    test.add_argument("--income", action="store_true", help="发收入样式的卡片")
 
     args = p.parse_args(argv)
     return {"poll": cmd_poll, "listen": cmd_listen, "replay": cmd_replay,
