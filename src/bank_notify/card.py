@@ -12,7 +12,7 @@ TZ = "Asia/Shanghai"
 
 
 def _money(value: float) -> str:
-    return f"¥{value:,.2f}"
+    return f"{value:,.2f}"
 
 
 def _footer() -> str:
@@ -24,9 +24,16 @@ def _sent_at() -> str:
     return datetime.now(ZoneInfo(TZ)).strftime("%H:%M:%S")
 
 
+LABEL_WIDTH = 4  # 最长标签「交易时间」占 4 个全角字符，其余补全角空格对齐
+
+
+def _pad(label: str) -> str:
+    return label + "　" * (LABEL_WIDTH - len(label))
+
+
 def _line(label: str, value: str) -> dict:
-    """一行一个字段：标签加粗，值跟在后面。"""
-    return {"tag": "div", "text": {"tag": "lark_md", "content": f"**{label}**　{value}"}}
+    """一行一个字段：标签定宽补空格，值左对齐。"""
+    return {"tag": "div", "text": {"tag": "lark_md", "content": f"**{_pad(label)}**{value}"}}
 
 
 def build_card(txn: Txn) -> dict:
@@ -39,21 +46,11 @@ def build_card(txn: Txn) -> dict:
         "config": {"wide_screen_mode": True, "enable_forward": True},
         "header": {"template": color, "title": {"tag": "plain_text", "content": title}},
         "elements": [
-            # 金额和余额并排一行，不插分割线
-            {
-                "tag": "div",
-                "text": {
-                    "tag": "lark_md",
-                    "content": (
-                        f"**金额**　<font color='{'red' if spend else 'green'}'>{_money(txn.amount)}</font>"
-                        f"　　**余额**　{_money(txn.balance)}"
-                    ),
-                },
-            },
+            _line("余额", _money(txn.balance)),
             _line("交易方", txn.counterparty),
             _line("类型", txn.kind),
-            _line("时间", txn.when),
-            {"tag": "note", "elements": [{"tag": "plain_text", "content": f"推送时间 {_sent_at()}　·　{_footer()}"}]},
+            _line("交易时间", txn.when),
+            _line("推送时间", _sent_at()),
         ],
     }
 
