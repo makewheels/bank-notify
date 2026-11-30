@@ -45,14 +45,22 @@ def _client_obj():
 
 
 def _rows_of(res) -> list:
-    """get_row 的返回值随 SDK 版本不同：可能是对象带 .rows，也可能是 (consumed, next, rows, ...) 元组。"""
+    """get_row 的返回值按 SDK 版本有两种形态：
+    1) 对象带 .rows（批量读）
+    2) 元组 (consumed, Row|None, next_token)——单行读，行在第二项
+    """
     rows = getattr(res, "rows", None)
     if rows is not None:
-        return rows
+        return list(rows)
     if isinstance(res, tuple):
         for item in res:
             if isinstance(item, list):
                 return item
+        for item in res:
+            if hasattr(item, "primary_key"):
+                return [item]
+    if hasattr(res, "primary_key"):
+        return [res]
     return []
 
 
@@ -67,7 +75,7 @@ def load() -> dict | None:
     try:
         from tablestore import Row
 
-        res = _client_obj().get_row(table_name(), [(PK_NAME, CURSOR_VALUE)], columns_to_get=[])
+        res = _client_obj().get_row(table_name(), [(PK_NAME, CURSOR_VALUE)])
         rows = _rows_of(res)
         if not rows:
             return {"last_uid": 0, "sent": {}, "_remote": "empty"}
@@ -118,7 +126,7 @@ def was_sent(uid: str) -> bool:
     if not enabled():
         return False
     try:
-        res = _client_obj().get_row(table_name(), [(PK_NAME, f"sent#{uid}")], columns_to_get=[])
+        res = _client_obj().get_row(table_name(), [(PK_NAME, f"sent#{uid}")])
         return bool(_rows_of(res))
     except Exception:  # noqa: BLE001
         return False
