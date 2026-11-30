@@ -57,3 +57,15 @@ deploy/                      launchd plist、systemd unit
 3. **全量回归**：`PYTHONPATH=src python3 -m unittest discover -s tests -q`，老样本不许退化。
 4. **看存疑清单**：`~/Library/Logs/bank-notify/parse-watch-YYYY-MM.jsonl` 攒着所有「解析失败」和「余额与金额对不上」的邮件原文。每周扫一眼，有新格式就回到第 1 步。
 5. **余额是硬证据**：有上笔余额时，收支方向按 `余额差` 判定，文案只作参考；两者矛盾会在卡片上标 ⚠️ 并记进 parse-watch。
+
+## 部署位置（2026-11 起）
+
+生产跑在腾讯云 Lighthouse `lhins-5aaxanbe`（101.42.94.17）的 `/opt/bank-notify`，docker compose，容器名 `bank-notify`。
+
+- 镜像：`registry.cn-beijing.aliyuncs.com/b4/bank-notify:latest`（GitHub Actions `docker.yml` 构建推送）
+- 状态卷：`bank-notify_bank-notify-state` → `/data/state.json`（水位 + 已发 UID）。**重建容器必须保留该卷**，否则会把历史邮件全部重推一遍。
+- env：`/opt/bank-notify/bank-notify.env`（权限 600）。Linux 无 keychain，IMAP 密码走 `BANK_NOTIFY_IMAP_PASSWORD`；另需 `ALIYUN_AK_ID/SECRET`、`TABLESTORE_ENDPOINT/INSTANCE` 才能镜像到 `bank_tx`。
+- 日志：`/data/logs/pushes-YYYY-MM-DD.jsonl`，每日检查、保留 7 天；容器 stdout 走 docker json-file 10MB×3。
+- 镜像内置 `tablestore`，每笔变动抄送到 Tablestore `bank_tx` 表，供 lifeboard 查历史。**缺该依赖时 mirror 会静默跳过**，卡片照发但历史不增长。
+
+Mac 端 LaunchAgent `fit.a4.bank-notify` 已停用（plist 保留在 `deploy/`）。需要回到本机跑时，在 GUI 会话里重新加载该 plist 即可。
