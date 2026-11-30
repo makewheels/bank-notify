@@ -64,6 +64,15 @@ def _rows_of(res) -> list:
     return []
 
 
+def _attrs(row) -> dict:
+    """attribute_columns 是 [(name, value[, type]), ...]，长度因 SDK 而异，按位置取前两项。"""
+    out = {}
+    for col in (row.attribute_columns or []):
+        if len(col) >= 2:
+            out[col[0]] = col[1]
+    return out
+
+
 def _now() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -79,7 +88,7 @@ def load() -> dict | None:
         rows = _rows_of(res)
         if not rows:
             return {"last_uid": 0, "sent": {}, "_remote": "empty"}
-        attrs = dict(rows[0].attribute_columns)
+        attrs = _attrs(rows[0])
         return {
             "last_uid": int(attrs.get("last_uid") or 0),
             "sent": {},  # sent 明细单独按需取，启动不需要
