@@ -20,13 +20,14 @@ PATTERN = re.compile(
     r"(?P<month>\d{1,2})月(?P<day>\d{1,2})日(?P<hour>\d{1,2}):(?P<minute>\d{2})"
     r"(?P<middle>.*?)"
     r"(?P<amount>\d+(?:,\d{3})*(?:\.\d{1,2})?)元"
-    r"[，,]\s*余额(?P<balance>\d+(?:,\d{3})*(?:\.\d{1,2})?)",
+    r"[，,]\s*余额(?P<balance>\d+(?:,\d{3})*(?:\.\d{1,2})?)"
+    r"(?:[，,]\s*备注[：:](?P<memo>.+))?",   # 新版文案把对手方放在备注里
     re.S,
 )
 
 # 先判收入，再判支出。注意「支付宝 / 微信支付 / 云闪付」是渠道名，不能当成支出动词，
 # 否则「支付宝-某某店退款」会被误判成支出（真实踩过）。
-INCOME_HINTS = ("退款", "收入", "转入", "入账", "工资", "利息", "收益", "返现", "红包")
+INCOME_HINTS = ("退款", "收入", "转入", "入账", "工资", "利息", "收益", "返现", "红包", "收款")
 EXPENSE_HINTS = ("快捷支付", "消费", "扣款", "取款", "缴费", "还款", "转出", "转账", "支出")
 
 
@@ -65,6 +66,7 @@ def parse(body: str, *, year: int | None = None, prev_balance: float | None = No
     when = f"{year}-{month:02d}-{day:02d} {int(m.group('hour')):02d}:{m.group('minute')}"
 
     middle = m.group("middle").strip()
+    memo = (m.group("memo") or "").strip().rstrip("….")
     amount = _clean_number(m.group("amount"))
     balance = _clean_number(m.group("balance"))
 
@@ -79,15 +81,19 @@ def parse(body: str, *, year: int | None = None, prev_balance: float | None = No
         direction = "支出"
 
     kind = "交易"
-    for hint in ("快捷支付", "退款", "转账", "取款", "消费", "缴费", "还款", "工资", "收入"):
+    for hint in ("快捷支付", "退款", "收款", "转账", "取款", "消费", "缴费", "还款", "工资", "收入"):
         if hint in middle:
             kind = hint
             break
 
-    counterparty = middle
-    for noise in ("快捷支付", "转账", "收入", "工资", "退款", "消费", "扣款", "取款", "缴费", "还款", "支出"):
-        counterparty = counterparty.replace(noise, "")
-    counterparty = counterparty.strip("在向于 ，,.-")
+    # 新版文案：对手方在「备注」里（如「财付通-财付通支付科技有限公司-微信营…」）
+    if memo:
+        counterparty = re.sub(r"\s+", " ", memo).strip()
+    else:
+        counterparty = middle
+        for noise in ("快捷支付", "转账", "收入", "工资", "退款", "收款", "消费", "扣款", "取款", "缴费", "还款", "支出"):
+            counterparty = counterparty.replace(noise, "")
+        counterparty = counterparty.strip("在向于 ，,.-")
 
     return Txn(
         card_tail=m.group("card"),

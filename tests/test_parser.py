@@ -34,6 +34,15 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(t.kind, "退款")
         self.assertEqual(t.counterparty, "支付宝-某某商贸有限公司")
 
+    def test_income_with_memo_counterparty(self):
+        # 新版文案：对手方在「备注」里，动词是「收款」
+        t = parser.parse("您账户8888于1月2日12:53收款0.15元，余额14003.08，备注：财付通-某某支付科技有限公司-微信营…")
+        self.assertEqual(t.direction, "收入")
+        self.assertEqual(t.kind, "收款")
+        self.assertAlmostEqual(t.amount, 0.15)
+        self.assertAlmostEqual(t.balance, 14003.08)
+        self.assertEqual(t.counterparty, "财付通-某某支付科技有限公司-微信营")
+
     def test_unrecognized(self):
         self.assertIsNone(parser.parse("尊敬的客户：您好！附件是您申请的电子版交易流水"))
 
