@@ -20,8 +20,8 @@ def _footer() -> str:
 
 
 def _sent_at() -> str:
-    """推送时间：只写时分秒（东八区）。"""
-    return datetime.now(ZoneInfo(TZ)).strftime("%H:%M:%S")
+    """推送时间：与交易时间同一种格式（东八区）。"""
+    return datetime.now(ZoneInfo(TZ)).strftime("%Y-%m-%d %H:%M:%S")
 
 
 LABEL_WIDTH = 4  # 最长标签「交易时间」占 4 个全角字符，其余补全角空格对齐
@@ -31,9 +31,9 @@ def _pad(label: str) -> str:
     return label + "　" * (LABEL_WIDTH - len(label))
 
 
-def _line(label: str, value: str) -> dict:
-    """一行一个字段：标签定宽补空格，值左对齐。"""
-    return {"tag": "div", "text": {"tag": "lark_md", "content": f"**{_pad(label)}**{value}"}}
+def _row(label: str, value: str) -> str:
+    """一行文字（不带换行符，由调用方统一拼接）。"""
+    return f"**{_pad(label)}**{value}"
 
 
 def build_card(txn: Txn) -> dict:
@@ -45,12 +45,23 @@ def build_card(txn: Txn) -> dict:
     return {
         "config": {"wide_screen_mode": True, "enable_forward": True},
         "header": {"template": color, "title": {"tag": "plain_text", "content": title}},
+        # 全部字段放进同一个文本块，行间不留元素间距
         "elements": [
-            _line("余额", _money(txn.balance)),
-            _line("交易方", txn.counterparty),
-            _line("类型", txn.kind),
-            _line("交易时间", txn.when),
-            _line("推送时间", _sent_at()),
+            {
+                "tag": "div",
+                "text": {
+                    "tag": "lark_md",
+                    "content": "\n".join(
+                        [
+                            _row("余额", _money(txn.balance)),
+                            _row("交易方", txn.counterparty),
+                            _row("类型", txn.kind),
+                            _row("交易时间", txn.when),
+                            _row("推送时间", _sent_at()),
+                        ]
+                    ),
+                },
+            }
         ],
     }
 
