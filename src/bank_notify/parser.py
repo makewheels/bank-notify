@@ -85,7 +85,7 @@ def parse(body: str, *, year: int | None = None, prev_balance: float | None = No
     if groups.get("hour"):
         when = f"{year}-{month:02d}-{day:02d} {int(m.group('hour')):02d}:{m.group('minute')}"
     else:
-        when = f"{year}-{month:02d}-{day:02d} 时间未知"
+        when = f"{year}-{month:02d}-{day:02d}"
 
     middle = m.group("middle").strip()
     memo = (m.groupdict().get("memo") or "").strip().rstrip("….")

@@ -24,16 +24,9 @@ def _sent_at() -> str:
     return datetime.now(ZoneInfo(TZ)).strftime("%Y-%m-%d %H:%M:%S")
 
 
-LABEL_WIDTH = 4  # 最长标签「交易时间」占 4 个全角字符，其余补全角空格对齐
-
-
-def _pad(label: str) -> str:
-    return label + "　" * (LABEL_WIDTH - len(label))
-
-
 def _row(label: str, value: str) -> str:
-    """一行文字（不带换行符，由调用方统一拼接）。标签后固定留一个全角空格。"""
-    return f"**{_pad(label)}**　{value}"
+    """一行一个字段：标签加粗 + 全角冒号，值跟在后面。换行由调用方拼接的 \n 负责。"""
+    return f"**{label}**：{value}"
 
 
 def build_card(txn: Txn) -> dict:
