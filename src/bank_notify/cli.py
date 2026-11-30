@@ -9,7 +9,7 @@ import sys
 import time
 from datetime import datetime
 
-from . import card, feishu, parser, pushlog, store
+from . import card, feishu, mirror, parser, pushlog, store
 from .source import DEFAULT_HOST, DEFAULT_SENDER, ImapSource
 
 DEFAULT_USER = ""  # 必填：BANK_NOTIFY_IMAP_USER（存在 Infisical）
@@ -102,8 +102,13 @@ def deliver(mail, state: dict, *, dry_run: bool = False) -> str:
             "amount": txn.amount if txn else None,
             "balance": txn.balance if txn else None,
             "message_id": message_id,
+            "kind": txn.kind if txn else "",
+            "counterparty": txn.counterparty if txn else "",
+            "card_tail": getattr(txn, "card_tail", "") if txn else "",
         }
     )
+    if txn is not None:
+        mirror.put(txn, uid, time.strftime("%Y-%m-%d %H:%M:%S"))
     return summary
 
 
@@ -131,12 +136,25 @@ def cmd_poll(args) -> int:
     return 0
 
 
-def cmd_listen(args) -> int:
-    state = store.load()
-    src = _source()
+_pruned_day = None
+
+
+def _prune_daily() -> None:
+    """常驻进程里每天清理一次过期推送日志（只 prune 一次不够，容器可能几个月不重启）。"""
+    global _pruned_day
+    today = time.strftime("%Y-%m-%d")
+    if _pruned_day == today:
+        return
     removed = pushlog.prune()
     if removed:
         log(f"清理旧推送日志 {len(removed)} 个：{', '.join(removed)}")
+    _pruned_day = today
+
+
+def cmd_listen(args) -> int:
+    state = store.load()
+    src = _source()
+    _prune_daily()
     log(f"开始监听 {src.user} 的 {src.sender}（IDLE + {args.idle_timeout}s 兜底扫描）")
     backoff = 5
     while True:
@@ -146,6 +164,7 @@ def cmd_listen(args) -> int:
             # 先补发断线期间漏掉的
             _drain(src, state)
             while True:
+                _prune_daily()
                 # IDLE 有动静会立刻返回；超时也照样扫一遍，保证最坏延迟 = idle_timeout
                 woke = src.idle_wait(timeout=args.idle_timeout)
                 if woke:
