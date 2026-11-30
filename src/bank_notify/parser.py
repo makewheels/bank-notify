@@ -25,6 +25,16 @@ PATTERN = re.compile(
     re.S,
 )
 
+# 没有时点的新版文案：您账户5778于11月30日他行实时转入人民币1.00，余额13951.48，付方乔彬
+PATTERN_SHORT = re.compile(
+    r"您账户(?P<card>\d{4})于?"
+    r"(?P<month>\d{1,2})月(?P<day>\d{1,2})日"
+    r"(?P<middle>.*?)"
+    r"(?:人民币|￥|¥)\s*(?P<amount>\d+(?:,\d{3})*(?:\.\d{1,2})?)"
+    r"[，,]\s*余额(?P<balance>\d+(?:,\d{3})*(?:\.\d{1,2})?)",
+    re.S,
+)
+
 # 先判收入，再判支出。注意「支付宝 / 微信支付 / 云闪付」是渠道名，不能当成支出动词，
 # 否则「支付宝-某某店退款」会被误判成支出（真实踩过）。
 INCOME_HINTS = ("退款", "收入", "转入", "入账", "工资", "利息", "收益", "返现", "红包", "收款")
@@ -61,6 +71,9 @@ def parse(body: str, *, year: int | None = None, prev_balance: float | None = No
     text = re.sub(r"\s+", " ", body or "").strip()
     m = PATTERN.search(text)
     if not m:
+        # 「于11月30日他行实时转入人民币1.00」这类没有时点的文案
+        m = PATTERN_SHORT.search(text)
+    if not m:
         return None
 
     year = year or datetime.now().year
@@ -68,10 +81,14 @@ def parse(body: str, *, year: int | None = None, prev_balance: float | None = No
     # 跨年：12 月的通知在 1 月收到
     if month > datetime.now().month + 1:
         year -= 1
-    when = f"{year}-{month:02d}-{day:02d} {int(m.group('hour')):02d}:{m.group('minute')}"
+    groups = m.groupdict()
+    if groups.get("hour"):
+        when = f"{year}-{month:02d}-{day:02d} {int(m.group('hour')):02d}:{m.group('minute')}"
+    else:
+        when = f"{year}-{month:02d}-{day:02d} 时间未知"
 
     middle = m.group("middle").strip()
-    memo = (m.group("memo") or "").strip().rstrip("….")
+    memo = (m.groupdict().get("memo") or "").strip().rstrip("….")
     amount = _clean_number(m.group("amount"))
     balance = _clean_number(m.group("balance"))
 
@@ -99,7 +116,7 @@ def parse(body: str, *, year: int | None = None, prev_balance: float | None = No
         direction = keyword_dir or "支出"
 
     kind = "交易"
-    for hint in ("快捷支付", "退款", "收款", "转账", "取款", "消费", "缴费", "还款", "工资", "收入"):
+    for hint in ("快捷支付", "退款", "收款", "他行实时转入", "转入", "转出", "转账", "取款", "消费", "缴费", "还款", "工资", "收入"):
         if hint in middle:
             kind = hint
             break
@@ -109,9 +126,13 @@ def parse(body: str, *, year: int | None = None, prev_balance: float | None = No
         counterparty = re.sub(r"\s+", " ", memo).strip()
     else:
         counterparty = middle
-        for noise in ("快捷支付", "转账", "收入", "工资", "退款", "收款", "消费", "扣款", "取款", "缴费", "还款", "支出"):
+        for noise in ("快捷支付", "转账", "收入", "工资", "退款", "收款", "消费", "扣款", "取款", "缴费", "还款", "支出", "他行实时转入", "实时转入", "转入"):
             counterparty = counterparty.replace(noise, "")
         counterparty = counterparty.strip("在向于 ，,.-")
+        # 「…，余额13951.48，付方乔彬」——对手方在余额后面
+        tail = re.search(r"(?:付方|收方|对方)[：:]?\s*([^，。,]+)", text)
+        if tail:
+            counterparty = tail.group(1).strip()
 
     return Txn(
         card_tail=m.group("card"),
