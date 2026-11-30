@@ -44,6 +44,18 @@ def _client_obj():
     return _client
 
 
+def _rows_of(res) -> list:
+    """get_row 的返回值随 SDK 版本不同：可能是对象带 .rows，也可能是 (consumed, next, rows, ...) 元组。"""
+    rows = getattr(res, "rows", None)
+    if rows is not None:
+        return rows
+    if isinstance(res, tuple):
+        for item in res:
+            if isinstance(item, list):
+                return item
+    return []
+
+
 def _now() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -56,7 +68,7 @@ def load() -> dict | None:
         from tablestore import Row
 
         res = _client_obj().get_row(table_name(), [(PK_NAME, CURSOR_VALUE)], columns_to_get=[])
-        rows = res.rows if hasattr(res, "rows") else res[0]
+        rows = _rows_of(res)
         if not rows:
             return {"last_uid": 0, "sent": {}, "_remote": "empty"}
         attrs = dict(rows[0].attribute_columns)
@@ -107,8 +119,7 @@ def was_sent(uid: str) -> bool:
         return False
     try:
         res = _client_obj().get_row(table_name(), [(PK_NAME, f"sent#{uid}")], columns_to_get=[])
-        rows = res.rows if hasattr(res, "rows") else res[0]
-        return bool(rows)
+        return bool(_rows_of(res))
     except Exception:  # noqa: BLE001
         return False
 
