@@ -16,7 +16,8 @@ from datetime import datetime
 
 log = logging.getLogger(__name__)
 
-CURSOR_KEY = "cursor"
+PK_NAME = "key"          # 主键列名
+CURSOR_VALUE = "cursor"  # 主键值：水位行
 _client = None
 
 
@@ -54,7 +55,7 @@ def load() -> dict | None:
     try:
         from tablestore import Row
 
-        res = _client_obj().get_row(table_name(), [(CURSOR_KEY, CURSOR_KEY)], columns_to_get=[])
+        res = _client_obj().get_row(table_name(), [(PK_NAME, CURSOR_VALUE)], columns_to_get=[])
         rows = res.rows if hasattr(res, "rows") else res[0]
         if not rows:
             return {"last_uid": 0, "sent": {}, "_remote": "empty"}
@@ -77,7 +78,7 @@ def save_cursor(uid: int) -> None:
 
         _client_obj().put_row(
             table_name(),
-            Row([("key", CURSOR_KEY)], [("last_uid", int(uid)), ("updated_at", _now())]),
+            Row([(PK_NAME, CURSOR_VALUE)], [("last_uid", int(uid)), ("updated_at", _now())]),
             Condition(RowExistenceExpectation.IGNORE),
         )
     except Exception as exc:  # noqa: BLE001
@@ -93,7 +94,7 @@ def mark_sent(uid: str, summary: str) -> None:
 
         _client_obj().put_row(
             table_name(),
-            Row([("key", f"sent#{uid}")], [("summary", summary), ("at", _now())]),
+            Row([(PK_NAME, f"sent#{uid}")], [("summary", summary), ("at", _now())]),
             Condition(RowExistenceExpectation.IGNORE),
         )
     except Exception as exc:  # noqa: BLE001
@@ -105,7 +106,7 @@ def was_sent(uid: str) -> bool:
     if not enabled():
         return False
     try:
-        res = _client_obj().get_row(table_name(), [(f"sent#{uid}", f"sent#{uid}")], columns_to_get=[])
+        res = _client_obj().get_row(table_name(), [(PK_NAME, f"sent#{uid}")], columns_to_get=[])
         rows = res.rows if hasattr(res, "rows") else res[0]
         return bool(rows)
     except Exception:  # noqa: BLE001
@@ -116,9 +117,9 @@ def ensure_table(ttl_seconds: int = 90 * 86400) -> str:
     """幂等建表；已经存在就返回提示。"""
     from tablestore import TableMeta, ReservedThroughput, CapacityUnit, TableOptions
 
-    meta = TableMeta(table_name(), [("key", "STRING")])
+    meta = TableMeta(table_name(), [(PK_NAME, "STRING")])
     try:
-        _client_obj().create_table(meta, TableOptions(ttl=ttl_seconds, max_version=1),
+        _client_obj().create_table(meta, TableOptions(time_to_live=ttl_seconds, max_version=1),
                                    ReservedThroughput(CapacityUnit(0, 0)))
         return "created"
     except Exception as exc:  # noqa: BLE001
