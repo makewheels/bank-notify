@@ -57,11 +57,12 @@ def build_card(txn: Txn) -> dict:
                             _row("交易方", txn.counterparty),
                             _row("类型", txn.kind),
                             _row("交易时间", txn.when),
-                            _row("推送时间", _sent_at()),
                         ]
                     ),
                 },
-            }
+            },
+            {"tag": "hr"},
+            {"tag": "note", "elements": [{"tag": "plain_text", "content": f"推送时间 {_sent_at()}"}]},
         ],
     }
 
