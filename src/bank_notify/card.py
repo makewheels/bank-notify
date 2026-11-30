@@ -32,8 +32,8 @@ def _pad(label: str) -> str:
 
 
 def _row(label: str, value: str) -> str:
-    """一行文字（不带换行符，由调用方统一拼接）。"""
-    return f"**{_pad(label)}**{value}"
+    """一行文字（不带换行符，由调用方统一拼接）。标签后固定留一个全角空格。"""
+    return f"**{_pad(label)}**　{value}"
 
 
 def build_card(txn: Txn) -> dict:
