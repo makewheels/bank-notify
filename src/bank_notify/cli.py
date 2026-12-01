@@ -127,6 +127,8 @@ def cmd_poll(args) -> int:
     state = store.load()
     src = _source()
     try:
+        # 云函数每次调用都是新进程：冷启动先把水位对齐到最新一封，绝不补发历史
+        _ensure_cursor(src, state)
         mails = src.new_mails(int(state.get("last_uid") or 0))
     finally:
         src.close()
