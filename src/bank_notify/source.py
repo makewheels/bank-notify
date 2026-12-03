@@ -187,5 +187,3 @@ class ImapSource:
                 conn.readline()
             except Exception:  # noqa: BLE001
                 self.close()
-            if woke:
-                pass
