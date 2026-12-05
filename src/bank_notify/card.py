@@ -33,7 +33,8 @@ def build_card(txn: Txn) -> dict:
     spend = txn.direction == "支出"
     color = "red" if spend else "green"
     emoji = "💸" if spend else "💰"
-    title = f"{emoji} {txn.direction} {_money(txn.amount)}"
+    # 标题把余额放最前面：手机通知栏一眼就能看到，支出/收入跟在后面
+    title = f"{emoji} 余额 {_money(txn.balance)} · {txn.direction} {_money(txn.amount)}"
 
     return {
         "config": {"wide_screen_mode": True, "enable_forward": True},
