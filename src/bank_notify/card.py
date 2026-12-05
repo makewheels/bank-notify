@@ -32,9 +32,9 @@ def _row(label: str, value: str) -> str:
 def build_card(txn: Txn) -> dict:
     spend = txn.direction == "支出"
     color = "red" if spend else "green"
-    emoji = "💸" if spend else "💰"
     # 标题把余额放最前面：手机通知栏一眼就能看到，支出/收入跟在后面
-    title = f"{emoji} 余额 {_money(txn.balance)} · {txn.direction} {_money(txn.amount)}"
+    # 不用 emoji：部分客户端会显示成方块或乱码
+    title = f"余额 {_money(txn.balance)} · {txn.direction} {_money(txn.amount)}"
 
     return {
         "config": {"wide_screen_mode": True, "enable_forward": True},
@@ -60,7 +60,7 @@ def build_card(txn: Txn) -> dict:
                     "tag": "div",
                     "text": {
                         "tag": "lark_md",
-                        "content": "⚠️ " + "；".join(txn.warnings) + "\n以余额为准，已按余额变化判断收支",
+                        "content": "注意：" + "；".join(txn.warnings) + "\n以余额为准，已按余额变化判断收支",
                     },
                 }]
                 if txn.warnings
@@ -76,7 +76,7 @@ def build_raw_card(subject: str, body: str) -> dict:
     """格式没认出来时，原样转发一份。"""
     return {
         "config": {"wide_screen_mode": True},
-        "header": {"template": "grey", "title": {"tag": "plain_text", "content": "🏦 银行通知（未识别格式）"}},
+        "header": {"template": "grey", "title": {"tag": "plain_text", "content": "银行通知（未识别格式）"}},
         "elements": [
             {"tag": "div", "text": {"tag": "lark_md", "content": f"**{subject}**"}},
             {"tag": "div", "text": {"tag": "plain_text", "content": body[:1500]}},
